@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ru-RU">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Language" content="ru-RU" />
+    <title>{% block title %}Платформа охраны{% endblock %}</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">Система постов охраны</div>
+      <nav>
+        <a href="/dashboard">Главная</a>
+        <a href="/schedule">График</a>
+        <a href="/employees">Сотрудники</a>
+        {% if not user or 'guard' not in user.roles %}
+          <a href="/contracts">Контракты</a>
+        {% endif %}
+        <a href="/objects">Объекты</a>
+        <a href="/posts">Посты</a>
+        {% if user and ('admin' in user.roles or 'chief' in user.roles) %}
+          <a href="/check-ins">Заступления</a>
+        {% endif %}
+        {% if user and 'admin' in user.roles %}
+          <a href="/users">Пользователи</a>
+        {% endif %}
+        <a href="/notifications">Уведомления</a>
+        {% if user and user.roles and 'guard' in user.roles %}
+          <a href="/guard">Кабинет</a>
+        {% endif %}
+        {% if user %}
+          <a href="/logout">Выйти</a>
+        {% endif %}
+      </nav>
+    </header>
+    <main class="container">
+      {% block content %}{% endblock %}
+    </main>
+    <script>
+      document.querySelectorAll("[data-native-picker]").forEach((button) => {
+        const kind = button.dataset.nativePicker;
+        const targetName = button.dataset.target;
+        const form = button.closest("form");
+        if (!form) return;
+        const target = form.querySelector(`[name="${targetName}"]`);
+        if (!target) return;
+        const native = document.createElement("input");
+        native.type = kind;
+        native.className = "native-picker";
+        native.lang = "ru-RU";
+        native.setAttribute("lang", "ru-RU");
+        native.setAttribute("dir", "ltr");
+        if (kind === "time") {
+          native.step = "60";
+          native.setAttribute("inputmode", "numeric");
+        }
+        native.setAttribute("aria-label", kind === "date" ? "Выбрать дату" : "Выбрать время");
+        if (kind === "date" && /^\d{2}\.\d{2}\.\d{4}$/.test(target.value)) {
+          const parts = target.value.split(".");
+          native.value = `${parts[2]}-${parts[1]}-${parts[0]}`;
+        } else if (kind === "time" && /^\d{2}:\d{2}$/.test(target.value)) {
+          native.value = target.value;
+        }
+        button.after(native);
+        button.addEventListener("click", () => {
+          if (typeof native.showPicker === "function") {
+            native.showPicker();
+          } else {
+            native.click();
+          }
+        });
+        native.addEventListener("change", () => {
+          if (!native.value) return;
+          if (kind === "date") {
+            const parts = native.value.split("-");
+            target.value = `${parts[2]}.${parts[1]}.${parts[0]}`;
+          } else {
+            target.value = native.value.slice(0, 5);
+          }
+        });
+      });
+    </script>
+  </body>
+</html>

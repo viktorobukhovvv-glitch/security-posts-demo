@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Главная{% endblock %}
+{% block content %}
+<h1>Панель управления</h1>
+{% if user.roles and 'admin' in user.roles %}
+<form action="/reset-demo" method="post" class="reset-form">
+  <button type="submit">Сбросить демо-данные</button>
+</form>
+{% endif %}
+<div class="grid">
+  <a class="card card-link" href="/employees"><span>Охранники</span><strong>{{ summary.guards }}</strong></a>
+  {% if 'guard' not in user.roles %}
+  <a class="card card-link" href="/contracts"><span>Контракты</span><strong>{{ summary.contracts }}</strong></a>
+  {% endif %}
+  <a class="card card-link" href="/objects"><span>Объекты</span><strong>{{ summary.objects }}</strong></a>
+  <a class="card card-link" href="/posts"><span>Посты</span><strong>{{ summary.posts }}</strong></a>
+</div>
+
+<div class="panel">
+  <h2>Уведомления и конфликты</h2>
+  {% include "_conflicts_table.html" %}
+</div>
+
+<div class="panel">
+  <h2>Текущая смена</h2>
+  {% if shift %}
+    <p>{{ shift.object_name }} · {{ shift.post_name }}</p>
+    <p>{{ shift.started_at|ru_datetime }} — {{ shift.ended_at|ru_datetime }}</p>
+  {% else %}
+    <p>Смен на сегодня не назначено.</p>
+  {% endif %}
+</div>
+{% endblock %}

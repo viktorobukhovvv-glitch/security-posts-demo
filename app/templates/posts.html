@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Посты{% endblock %}
+{% block content %}
+<h1>Посты охраны</h1>
+{% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
+<div class="panel">
+  <h2>Новый пост</h2>
+  <form action="/posts" method="post">
+    <label>Объект<select name="object_id">{% for object in objects %}<option value="{{ object.id }}">{{ object.name }}</option>{% endfor %}</select></label>
+    <label>Название<input name="name" required /></label>
+    <label>Режим<select name="mode"><option value="day">Дневной</option><option value="night">Ночной</option><option value="su">Суточный</option></select></label>
+    <label>Начало
+      <span class="ru-picker-row"><input type="text" name="start_time" placeholder="ЧЧ:ММ" maxlength="5" inputmode="numeric" required /><button type="button" data-native-picker="time" data-target="start_time">Выбрать время</button></span>
+    </label>
+    <label>Окончание
+      <span class="ru-picker-row"><input type="text" name="end_time" placeholder="ЧЧ:ММ" maxlength="5" inputmode="numeric" required /><button type="button" data-native-picker="time" data-target="end_time">Выбрать время</button></span>
+    </label>
+    <label>Интервал докладов, ч<input type="number" name="report_interval_hours" value="4" /></label>
+    <label>Опись имущества через запятую<input name="inventory" /></label>
+    <button type="submit">Создать пост</button>
+  </form>
+</div>
+{% endif %}
+<div class="panel">
+  {% if posts %}
+  <table class="table">
+    <thead><tr><th>Объект</th><th>Пост</th><th>Режим</th><th>Время</th></tr></thead>
+    <tbody>{% for post in posts %}<tr><td>{{ post.object_name }}</td><td>{{ post.name }}</td><td>{{ {"day":"Дневной","night":"Ночной","su":"Суточный"}.get(post.mode, post.mode) }}</td><td>{{ post.start_time }} — {{ post.end_time }}
+      {% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
+      <details><summary>Изменить</summary>
+        <form action="/posts/{{ post.id }}/edit" method="post">
+          <select name="object_id">{% for object in objects %}<option value="{{ object.id }}" {% if object.id == post.object_id %}selected{% endif %}>{{ object.name }}</option>{% endfor %}</select>
+          <input name="name" value="{{ post.name }}" required />
+          <select name="mode"><option value="day" {% if post.mode == 'day' %}selected{% endif %}>Дневной</option><option value="night" {% if post.mode == 'night' %}selected{% endif %}>Ночной</option><option value="su" {% if post.mode == 'su' %}selected{% endif %}>Суточный</option></select>
+          <span class="ru-picker-row"><input type="text" name="start_time" value="{{ post.start_time }}" placeholder="ЧЧ:ММ" maxlength="5" inputmode="numeric" required /><button type="button" data-native-picker="time" data-target="start_time">Выбрать время</button></span>
+          <span class="ru-picker-row"><input type="text" name="end_time" value="{{ post.end_time }}" placeholder="ЧЧ:ММ" maxlength="5" inputmode="numeric" required /><button type="button" data-native-picker="time" data-target="end_time">Выбрать время</button></span>
+          <input type="number" name="report_interval_hours" value="{{ post.report_interval_hours }}" />
+          <input name="inventory" value="{{ post.inventory }}" />
+          <button type="submit">Сохранить</button>
+        </form>
+      </details>
+      <form action="/posts/{{ post.id }}/delete" method="post"><button class="danger-button" type="submit">Удалить</button></form>
+      {% endif %}
+    </td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p>Посты не добавлены.</p>{% endif %}
+</div>
+{% endblock %}

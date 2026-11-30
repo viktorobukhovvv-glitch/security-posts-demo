@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Карточка сотрудника{% endblock %}
+{% block content %}
+<h1>{{ employee.full_name }}</h1>
+<div class="panel">
+  <p>{{ employee.rank }} · {{ employee.status }}</p>
+  <p>Телефон: {{ employee.phone or "не указан" }}</p>
+</div>
+{% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
+<div class="panel">
+  <h2>Редактировать сотрудника</h2>
+  <form action="/employees/{{ employee.id }}/edit" method="post">
+    <label>ФИО<input name="full_name" value="{{ employee.full_name }}" required /></label>
+    <label>Разряд<select name="rank"><option {% if employee.rank == 'стажёр' %}selected{% endif %}>стажёр</option><option {% if employee.rank == '4 разряд' %}selected{% endif %}>4 разряд</option><option {% if employee.rank == '6 разряд' %}selected{% endif %}>6 разряд</option></select></label>
+    <label>Статус<select name="status"><option {% if employee.status == 'работает' %}selected{% endif %}>работает</option><option {% if employee.status == 'уволен' %}selected{% endif %}>уволен</option></select></label>
+    <label>Телефон<input name="phone" value="{{ employee.phone or '' }}" /></label>
+    <button type="submit">Сохранить</button>
+  </form>
+</div>
+<div class="panel">
+  <h2>Добавить документ</h2>
+  <form action="/employees/{{ employee.id }}/document" method="post">
+    <label>Тип документа<input name="doc_type" required /></label>
+    <label>Номер<input name="number" /></label>
+    <label>Дата выдачи
+      <span class="ru-picker-row"><input type="text" name="issued_at" placeholder="дд.мм.гггг" inputmode="numeric" /><button type="button" data-native-picker="date" data-target="issued_at">Выбрать дату</button></span>
+    </label>
+    <label>Срок действия
+      <span class="ru-picker-row"><input type="text" name="expires_at" placeholder="дд.мм.гггг" inputmode="numeric" /><button type="button" data-native-picker="date" data-target="expires_at">Выбрать дату</button></span>
+    </label>
+    <label>Напомнить за, дней<input type="number" name="reminder_days" value="45" /></label>
+    <button type="submit">Добавить документ</button>
+  </form>
+</div>
+{% endif %}
+<div class="panel">
+  <h2>Документы</h2>
+  {% if documents %}
+    <table class="table">
+      <thead><tr><th>Тип</th><th>Номер</th><th>Срок действия</th></tr></thead>
+      <tbody>
+      {% for document in documents %}
+        <tr><td>{{ document.doc_type }}</td><td>{{ document.number or "не указан" }}</td><td>{{ document.expires_at|ru_datetime if document.expires_at else "без срока" }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>Документы не добавлены.</p>
+  {% endif %}
+</div>
+{% endblock %}

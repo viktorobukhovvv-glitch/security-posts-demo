@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Сотрудники{% endblock %}
+{% block content %}
+<h1>Сотрудники и документы</h1>
+{% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
+<div class="panel">
+  <h2>Новый сотрудник</h2>
+  <form action="/employees" method="post">
+    <label>ФИО<input name="full_name" required /></label>
+    <label>Разряд<select name="rank"><option>стажёр</option><option>4 разряд</option><option>6 разряд</option></select></label>
+    <label>Статус<select name="status"><option>работает</option><option>уволен</option></select></label>
+    <label>Телефон<input name="phone" /></label>
+    <button type="submit">Создать сотрудника</button>
+  </form>
+</div>
+{% endif %}
+<div class="panel">
+  <h2>Настройка напоминаний</h2>
+  {% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
+  {% for document_type in document_types %}
+    <form action="/document-types/{{ document_type.id }}/reminder" method="post" class="inline-form">
+      <label>{{ document_type.name }}
+        <input type="number" name="reminder_days" min="0" value="{{ document_type.reminder_days }}" />
+      </label>
+      <button type="submit">Сохранить за дней</button>
+    </form>
+  {% endfor %}
+  {% else %}
+    <p>Настройка доступна начальнику охраны и администратору.</p>
+  {% endif %}
+</div>
+<div class="panel">
+  <h2>Карточки сотрудников</h2>
+  <table class="table">
+    <thead><tr><th>ФИО</th><th>Разряд</th><th>Статус</th><th>Телефон</th><th>Карточка</th>{% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}<th>Действие</th>{% endif %}</tr></thead>
+    <tbody>
+      {% for employee in employees %}
+      <tr>
+        <td>{{ employee.full_name }}</td><td>{{ employee.rank }}</td><td>{{ employee.status }}</td><td>{{ employee.phone or "Не указан" }}</td>
+        <td><a href="/employees/{{ employee.id }}">Документы</a></td>
+        {% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
+        <td>
+          <form action="/employees/{{ employee.id }}/delete" method="post">
+            <button type="submit" class="danger-button">Удалить сотрудника</button>
+          </form>
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

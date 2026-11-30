@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Ошибка{% endblock %}
+{% block content %}
+<section class="panel auth-panel">
+  <h1>Не удалось выполнить действие</h1>
+  <div class="alert error" role="alert">{{ error_message }}</div>
+  <p>Проверьте доступ и введённые данные. Если ошибка повторится, обратитесь к администратору.</p>
+  <p><a href="/dashboard">Вернуться на главную</a>{% if show_login %} · <a href="/login">Войти в систему</a>{% endif %}</p>
+</section>
+{% endblock %}

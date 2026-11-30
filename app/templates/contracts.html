@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Контракты{% endblock %}
+{% block content %}
+<h1>Контракты</h1>
+{% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
+<div class="panel">
+  <h2>Новый контракт</h2>
+  <form action="/contracts" method="post">
+    <label>Заказчик<input name="client_name" required /></label>
+    <label>Номер<input name="number" required /></label>
+    <label>Начало
+      <span class="ru-picker-row"><input type="text" name="start_date" placeholder="дд.мм.гггг" inputmode="numeric" /><button type="button" data-native-picker="date" data-target="start_date">Выбрать дату</button></span>
+    </label>
+    <label>Окончание
+      <span class="ru-picker-row"><input type="text" name="end_date" placeholder="дд.мм.гггг" inputmode="numeric" /><button type="button" data-native-picker="date" data-target="end_date">Выбрать дату</button></span>
+    </label>
+    <label>Стоимость<input name="amount" /></label>
+    <label>Количество часов<input type="number" name="hours" /></label>
+    <label>Стоимость часа<input name="rate_per_hour" /></label>
+    <button type="submit">Создать контракт</button>
+  </form>
+</div>
+{% endif %}
+<div class="panel">
+  {% if contracts %}
+  <table class="table">
+    <thead><tr><th>Заказчик</th><th>Номер</th><th>Период</th><th>Стоимость</th></tr></thead>
+    <tbody>
+    {% for contract in contracts %}
+      <tr><td>{{ contract.client_name }}</td><td>{{ contract.number }}</td><td>{{ contract.start_date|ru_date if contract.start_date else "—" }} — {{ contract.end_date|ru_date if contract.end_date else "—" }}</td><td>{{ contract.amount or "—" }}
+        {% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
+        <details><summary>Изменить</summary>
+          <form action="/contracts/{{ contract.id }}/edit" method="post">
+            <input name="client_name" value="{{ contract.client_name }}" required />
+            <input name="number" value="{{ contract.number }}" required />
+            <span class="ru-picker-row"><input type="text" name="start_date" value="{{ contract.start_date|ru_date }}" placeholder="дд.мм.гггг" inputmode="numeric" /><button type="button" data-native-picker="date" data-target="start_date">Выбрать дату</button></span>
+            <span class="ru-picker-row"><input type="text" name="end_date" value="{{ contract.end_date|ru_date }}" placeholder="дд.мм.гггг" inputmode="numeric" /><button type="button" data-native-picker="date" data-target="end_date">Выбрать дату</button></span>
+            <input name="amount" value="{{ contract.amount or '' }}" />
+            <input type="number" name="hours" value="{{ contract.hours or 0 }}" />
+            <input name="rate_per_hour" value="{{ contract.rate_per_hour or '' }}" />
+            <button type="submit">Сохранить</button>
+          </form>
+        </details>
+        <form action="/contracts/{{ contract.id }}/delete" method="post"><button class="danger-button" type="submit">Удалить</button></form>
+        {% endif %}
+      </td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p>Контракты не добавлены.</p>{% endif %}
+</div>
+{% endblock %}

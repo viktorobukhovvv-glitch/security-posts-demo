@@ -1,0 +1,33 @@
+{% if conflicts %}
+  {% for group in conflict_groups %}
+    <details class="panel notification-group conflict-group">
+      <summary>{{ group.subject }} · {{ group.problems|length }} проблем</summary>
+      <div class="conflicts-table-wrap">
+        <table class="table conflicts-table">
+          <thead><tr><th scope="col">Важность</th><th scope="col">Проблема</th><th scope="col">Описание</th></tr></thead>
+          <tbody>
+          {% for item in group.problems %}
+            {% set severity = {
+              "дыра": ("Критично", "severity-critical"),
+              "накладка": ("Критично", "severity-critical"),
+              "просрочка": ("Критично", "severity-critical"),
+              "нет документа": ("Критично", "severity-critical"),
+              "лишняя смена": ("Предупреждение", "severity-warning")
+            }.get(item.kind, ("Проверить", "severity-neutral")) %}
+            <tr class="{{ severity[1] }}">
+              <td><span class="severity-badge">{{ severity[0] }}</span></td>
+              <td>{{ item.kind|capitalize }}</td>
+              <td>{{ item.message }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  {% endfor %}
+  <p class="conflict-hint">
+    Критично — требует исправления. Предупреждение — проверьте, нужна ли эта смена.
+  </p>
+{% else %}
+  <p class="success">Конфликтов не обнаружено.</p>
+{% endif %}

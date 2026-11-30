@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Вход{% endblock %}
+{% block content %}
+<section class="panel auth-panel">
+  <h1>Вход в систему</h1>
+  {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+  <form method="post" action="/login">
+    <label>
+      Логин
+      <input type="text" name="username" placeholder="Введите логин" required />
+    </label>
+    <label>
+      Пароль
+      <input type="password" name="password" placeholder="Введите пароль" required />
+    </label>
+    <button type="submit">Войти</button>
+  </form>
+  <div class="demo-info">
+    <p>Демо-пользователи: admin / chief / director / accountant / guard1 / guard2</p>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Объекты{% endblock %}
+{% block content %}
+<h1>Объекты охраны</h1>
+{% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
+<div class="panel">
+  <h2>Новый объект</h2>
+  <form action="/objects" method="post">
+    <label>Контракт<select name="contract_id">{% for contract in contracts %}<option value="{{ contract.id }}">{{ contract.client_name }} · {{ contract.number }}</option>{% endfor %}</select></label>
+    <label>Название<input name="name" required /></label>
+    <label>Адрес<input name="address" required /></label>
+    <label>Широта<input name="latitude" /></label>
+    <label>Долгота<input name="longitude" /></label>
+    <label>Радиус геолокации, м<input type="number" name="radius_m" value="100" /></label>
+    <label>Инструкция<textarea name="instruction"></textarea></label>
+    <label>Обязательные документы<input name="required_documents" /></label>
+    <label>Рабочие дни (0=понедельник)<input name="working_days" value="0,1,2,3,4" /></label>
+    <button type="submit">Создать объект</button>
+  </form>
+</div>
+{% endif %}
+<div class="panel">
+  {% if objects %}
+  <table class="table">
+    <thead><tr><th>Объект</th><th>Адрес</th><th>Контракт</th><th>Радиус</th></tr></thead>
+    <tbody>{% for object in objects %}<tr><td>{{ object.name }}</td><td>{{ object.address }}</td><td>{{ object.contract_name or "—" }}</td><td>{{ object.radius_m }} м
+      {% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
+      <details><summary>Изменить</summary>
+        <form action="/objects/{{ object.id }}/edit" method="post">
+          <select name="contract_id">{% for contract in contracts %}<option value="{{ contract.id }}" {% if contract.id == object.contract_id %}selected{% endif %}>{{ contract.number }}</option>{% endfor %}</select>
+          <input name="name" value="{{ object.name }}" required />
+          <input name="address" value="{{ object.address }}" required />
+          <input name="latitude" value="{{ object.latitude or '' }}" />
+          <input name="longitude" value="{{ object.longitude or '' }}" />
+          <input type="number" name="radius_m" value="{{ object.radius_m }}" />
+          <textarea name="instruction">{{ object.instruction or '' }}</textarea>
+          <input name="required_documents" value="{{ object.required_documents or '' }}" />
+          <input name="working_days" value="{{ object.working_days or '0,1,2,3,4' }}" />
+          <button type="submit">Сохранить</button>
+        </form>
+      </details>
+      <form action="/objects/{{ object.id }}/delete" method="post"><button class="danger-button" type="submit">Удалить</button></form>
+      {% endif %}
+    </td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p>Объекты не добавлены.</p>{% endif %}
+</div>
+{% endblock %}

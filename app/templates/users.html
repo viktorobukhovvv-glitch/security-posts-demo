@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Пользователи{% endblock %}
+{% block content %}
+<h1>Пользователи системы</h1>
+<div class="panel">
+  <h2>Новый пользователь</h2>
+  <form action="/users" method="post">
+    <label>Логин<input name="username" required /></label>
+    <label>Пароль<input type="password" name="password" required minlength="6" /></label>
+    <label>Полное имя<input name="full_name" required /></label>
+    <fieldset>
+      <legend>Роли</legend>
+      <label><input type="checkbox" name="roles" value="admin" /> Администратор</label>
+      <label><input type="checkbox" name="roles" value="chief" /> Начальник охраны</label>
+      <label><input type="checkbox" name="roles" value="director" /> Руководитель</label>
+      <label><input type="checkbox" name="roles" value="accountant" /> Бухгалтер</label>
+      <label><input type="checkbox" name="roles" value="guard" /> Охранник</label>
+    </fieldset>
+    <button type="submit">Создать пользователя</button>
+  </form>
+</div>
+<div class="panel">
+  <h2>Все учётные записи</h2>
+  {% if users %}
+  <table class="table">
+    <thead><tr><th>Логин</th><th>Имя</th><th>Роли</th><th>Управление</th></tr></thead>
+    <tbody>
+    {% for account in users %}
+      <tr>
+        <td>{{ account.username }}</td><td>{{ account.full_name }}</td><td>{{ account.roles }}</td>
+        <td>
+          <details>
+            <summary>Изменить</summary>
+            <form action="/users/{{ account.id }}/edit" method="post">
+              <label>Логин<input name="username" value="{{ account.username }}" required /></label>
+              <label>Полное имя<input name="full_name" value="{{ account.full_name }}" required /></label>
+              <fieldset>
+                <legend>Роли</legend>
+                <label><input type="checkbox" name="roles" value="admin" {% if 'admin' in account.roles %}checked{% endif %} /> Администратор</label>
+                <label><input type="checkbox" name="roles" value="chief" {% if 'chief' in account.roles %}checked{% endif %} /> Начальник охраны</label>
+                <label><input type="checkbox" name="roles" value="director" {% if 'director' in account.roles %}checked{% endif %} /> Руководитель</label>
+                <label><input type="checkbox" name="roles" value="accountant" {% if 'accountant' in account.roles %}checked{% endif %} /> Бухгалтер</label>
+                <label><input type="checkbox" name="roles" value="guard" {% if 'guard' in account.roles %}checked{% endif %} /> Охранник</label>
+              </fieldset>
+              <label>Новый пароль<input type="password" name="password" placeholder="Оставьте пустым, чтобы не менять" /></label>
+              <button type="submit">Сохранить профиль</button>
+            </form>
+          </details>
+          <form action="/users/{{ account.id }}/delete" method="post">
+            <button type="submit" class="danger-button">Удалить</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p>Пользователи отсутствуют.</p>
+  {% endif %}
+</div>
+{% endblock %}

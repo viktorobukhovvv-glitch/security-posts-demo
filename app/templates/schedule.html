@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}График{% endblock %}
+{% block content %}
+<h1>График недели</h1>
+{% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
+<div class="action-row">
+  <form action="/schedule/copy-previous-week" method="post">
+    <button type="submit">Скопировать прошлую неделю</button>
+  </form>
+</div>
+<div class="panel">
+  <h2>Назначить смену</h2>
+  <form action="/schedule/add" method="post">
+    <label>Пост
+      <select name="post_id" required>
+        {% for post in posts %}<option value="{{ post.id }}">{{ post.object_name }} · {{ post.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Охранник
+      <select name="employee_id" required>
+        {% for employee in replacement_employees %}<option value="{{ employee.id }}">{{ employee.full_name }}</option>{% endfor %}
+      </select>
+    </label>
+    <fieldset>
+      <legend>Начало смены</legend>
+      <label>Дата начала
+        <span class="ru-picker-row">
+          <input type="text" name="start_date" value="{{ week_days[0].strftime('%d.%m.%Y') }}" placeholder="дд.мм.гггг" inputmode="numeric" required />
+          <button type="button" data-native-picker="date" data-target="start_date">Выбрать дату</button>
+        </span>
+      </label>
+      <label>Время начала
+        <span class="ru-picker-row">
+          <input type="text" name="start_time" placeholder="ЧЧ:ММ" inputmode="numeric" maxlength="5" required />
+          <button type="button" data-native-picker="time" data-target="start_time">Выбрать время</button>
+        </span>
+      </label>
+    </fieldset>
+    <fieldset>
+      <legend>Окончание смены</legend>
+      <label>Дата окончания
+        <span class="ru-picker-row">
+          <input type="text" name="end_date" value="{{ week_days[0].strftime('%d.%m.%Y') }}" placeholder="дд.мм.гггг" inputmode="numeric" required />
+          <button type="button" data-native-picker="date" data-target="end_date">Выбрать дату</button>
+        </span>
+      </label>
+      <label>Время окончания
+        <span class="ru-picker-row">
+          <input type="text" name="end_time" placeholder="ЧЧ:ММ" inputmode="numeric" maxlength="5" required />
+          <button type="button" data-native-picker="time" data-target="end_time">Выбрать время</button>
+        </span>
+      </label>
+    </fieldset>
+    <button type="submit">Добавить смену</button>
+  </form>
+</div>
+{% endif %}
+<div class="week-navigation">
+  <a class="button-link" href="/schedule?week={{ week_offset - 1 }}">← Предыдущая неделя</a>
+  <strong>{{ week_days[0].strftime("%d.%m.%Y") }} — {{ week_days[6].strftime("%d.%m.%Y") }}</strong>
+  <a class="button-link" href="/schedule?week={{ week_offset + 1 }}">Следующая неделя →</a>
+</div>
+<div class="schedule-wrap">
+<table class="table schedule-grid">
+  <thead>
+    <tr>
+      <th>Пост</th>
+      {% for day in week_days %}
+        {% set weekdays = ["Понедельник","Вторник","Среда","Четверг","Пятница","Суббота","Воскресенье"] %}
+        <th><span>{{ weekdays[loop.index0] }}</span><br>{{ day.strftime("%d.%m.%Y") }}</th>
+      {% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+      <tr>
+        <td><strong>{{ row.post }}</strong><br><small>{{ row.object }}</small></td>
+        {% for cell in row.cells %}
+          {% if cell.hole %}
+            <td class="conflict-cell conflict-hole">Дыра</td>
+          {% elif cell.shifts %}
+            {% if cell.shifts[0].has_conflict %}
+              <td class="conflict-cell conflict-shift">
+            {% else %}
+              <td>
+            {% endif %}
+              {% for shift in cell.shifts %}
+                <span class="shift-entry{% if shift.is_own %} personal-shift{% endif %}">
+                  <strong>{{ shift.employee }}</strong><br>
+                  {{ shift.start_time }}–{{ shift.end_time }}{% if shift.overnight %} (+1 день){% endif %}
+                  {% if shift.is_own %}<small>Моя смена</small>{% endif %}
+                </span>
+                {% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
+                  <details class="shift-actions">
+                    <summary>Действия</summary>
+                    <form action="/schedule/shift/{{ shift.id }}/replace" method="post" class="replace-form">
+                      <select name="employee_id" aria-label="Замена охранника">
+                        {% for employee in replacement_employees %}
+                          <option value="{{ employee.id }}">{{ employee.full_name }}</option>
+                        {% endfor %}
+                      </select>
+                      <button type="submit">Заменить</button>
+                    </form>
+                    <form action="/schedule/shift/{{ shift.id }}/delete" method="post" class="delete-form">
+                      <button type="submit" class="danger-button">Удалить смену</button>
+                    </form>
+                  </details>
+                {% endif %}
+                {% if not loop.last %}<br>{% endif %}
+              {% endfor %}
+            </td>
+          {% else %}
+            <td class="weekend-cell">—</td>
+          {% endif %}
+        {% endfor %}
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<div class="panel">
+  <h2>Конфликты</h2>
+  {% include "_conflicts_table.html" %}
+</div>
+{% endblock %}

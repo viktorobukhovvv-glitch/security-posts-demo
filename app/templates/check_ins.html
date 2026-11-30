@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Актуальные заступления{% endblock %}
+{% block content %}
+<h1 data-check-ins-page>Актуальные заступления</h1>
+<div class="panel">
+  {% if check_ins %}
+    <div class="check-in-grid">
+      {% for check_in in check_ins %}
+        <article class="panel check-in-card">
+          <h2>{{ check_in.employee_name }}</h2>
+          <p><strong>Объект:</strong> {{ check_in.object_name }}</p>
+          <p><strong>Пост:</strong> {{ check_in.post_name }}</p>
+          <p><strong>Адрес:</strong> {{ check_in.address or "Не указан" }}</p>
+          <p><strong>Смена:</strong> {{ check_in.started_at|ru_datetime }} — {{ check_in.ended_at|ru_datetime }}</p>
+          <p><strong>Заступил:</strong> {{ check_in.occurred_at|ru_datetime }}</p>
+          <p>{{ check_in.details }}</p>
+          {% if check_in.has_photo %}
+            <img class="check-in-photo" src="/check-ins/photo/{{ check_in.event_id }}" alt="Фото заступления охранника {{ check_in.employee_name }}" />
+          {% else %}
+            <p class="alert">Фото не приложено.</p>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p>Актуальных заступлений пока нет.</p>
+  {% endif %}
+</div>
+{% endblock %}

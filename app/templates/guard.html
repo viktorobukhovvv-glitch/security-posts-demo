@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+{% block title %}Кабинет охранника{% endblock %}
+{% block content %}
+<h1>Кабинет охранника</h1>
+{% if status and latest_event %}
+  <div class="success action-confirmation" role="status">
+    <strong>Действие подтверждено: {{ latest_event.label }} · {{ latest_event.display_time }}</strong>
+    <p>{{ latest_event.details }}</p>
+  </div>
+{% elif status %}
+  <p class="success" role="status">Действие записано в журнал смены.</p>
+{% endif %}
+{% if employee %}
+<div class="panel mobile-card">
+  <h2>{{ employee.full_name }}</h2>
+  <p>{{ employee.rank }} · {{ employee.phone }}</p>
+  {% if shift %}
+    <p>Смена: {{ shift.object_name }} · {{ shift.post_name }}</p>
+    <p>Время: {{ shift.started_at|ru_datetime }} — {{ shift.ended_at|ru_datetime }}</p>
+  {% else %}
+    <p>Назначенных смен нет.</p>
+  {% endif %}
+</div>
+
+{% if shift %}
+<div class="panel">
+  <h2>Заступление</h2>
+  <p>{{ shift.address }}</p>
+  <form action="/guard/shift/{{ shift.id }}/check-in" method="post" enctype="multipart/form-data" id="check-in-form">
+    <div class="camera-box">
+      <video id="camera-preview" autoplay playsinline muted></video>
+      <canvas id="camera-canvas" hidden></canvas>
+    </div>
+    <button type="button" id="camera-start-button">Включить камеру</button>
+    <button type="button" id="camera-switch-button" hidden>Переключить на фронтальную камеру</button>
+    <button type="button" id="camera-capture-button">Сфотографировать</button>
+    <button type="button" id="camera-retake-button" hidden>Сделать новое фото</button>
+    <button type="button" id="check-in-button" disabled>Заступить с фото</button>
+    <p id="location-message" aria-live="polite"></p>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>Опись имущества</h2>
+  <form action="/guard/shift/{{ shift.id }}/inventory" method="post">
+    <ul class="checklist">
+      {% for item in inventory %}
+        <li><label><input type="checkbox" name="present_items" value="{{ item }}" {% if item in selected_inventory %}checked{% endif %} /> {{ item }}</label></li>
+      {% endfor %}
+    </ul>
+    <button type="submit">Сохранить опись</button>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>Инструкция объекта</h2>
+  <p>{{ shift.instruction or "Инструкция не добавлена." }}</p>
+</div>
+
+<div class="panel">
+  <h2>Доклад и обход</h2>
+  <div class="action-row">
+    <form action="/guard/shift/{{ shift.id }}/report" method="post"><button type="submit">Доклад «всё в порядке»</button></form>
+    <form action="/guard/shift/{{ shift.id }}/patrol" method="post"><button type="submit">Отметить обход</button></form>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Сдача смены</h2>
+  <form action="/guard/shift/{{ shift.id }}/handover" method="post">
+    <label>Действие
+      <select name="handover_mode">
+        <option value="сдал">Сдал смену</option>
+        <option value="передал">Передал смену охраннику</option>
+      </select>
+    </label>
+    <label>Сменщик
+      <select name="replacement_employee_id">
+        <option value="">Не выбран</option>
+        {% for replacement in replacement_employees %}
+          <option value="{{ replacement.id }}">{{ replacement.full_name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Зафиксировать сдачу</button>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>Мои документы</h2>
+  {% if documents %}
+    <ul class="list">
+      {% for document in documents %}
+        <li>{{ document.doc_type }} · {{ document.number or "без номера" }} · действует до {{ document.expires_at|ru_datetime if document.expires_at else "без срока" }}</li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>Документы не добавлены.</p>
+  {% endif %}
+</div>
+
+<div class="panel">
+  <h2>Журнал этой смены</h2>
+  {% if events %}
+    <ul class="list">
+      {% for event in events %}
+        <li><strong>{{ event.label }}</strong> · {{ event.details }} · {{ event.display_time }}</li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>Отметок пока нет.</p>
+  {% endif %}
+</div>
+{% else %}
+  <div class="panel"><p>Кабинет не связан с карточкой сотрудника.</p></div>
+{% endif %}
+{% endif %}
+<script>
+  (function () {
+    const video = document.getElementById("camera-preview");
+    const canvas = document.getElementById("camera-canvas");
+    const captureButton = document.getElementById("camera-capture-button");
+    const retakeButton = document.getElementById("camera-retake-button");
+    const switchButton = document.getElementById("camera-switch-button");
+    const startButton = document.getElementById("camera-start-button");
+    const checkInButton = document.getElementById("check-in-button");
+    const message = document.getElementById("location-message");
+    const form = document.getElementById("check-in-form");
+    let stream = null;
+    let photoBlob = null;
+    let cameraFacing = "environment";
+
+    function stopCamera() {
+      if (stream) {
+        stream.getTracks().forEach((track) => track.stop());
+        stream = null;
+        video.srcObject = null;
+      }
+    }
+
+    async function startCamera() {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        message.textContent = "Камера недоступна в этом браузере.";
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: cameraFacing } },
+          audio: false
+        });
+        video.srcObject = stream;
+        startButton.hidden = true;
+        switchButton.hidden = false;
+        message.textContent = cameraFacing === "environment"
+          ? "Основная камера готова."
+          : "Фронтальная камера готова.";
+      } catch (error) {
+        message.textContent = "Не удалось включить выбранную камеру.";
+      }
+    }
+
+    switchButton?.addEventListener("click", async () => {
+      if (photoBlob) {
+        photoBlob = null;
+        canvas.hidden = true;
+        video.hidden = false;
+        captureButton.hidden = false;
+        retakeButton.hidden = true;
+        checkInButton.disabled = true;
+      }
+      stopCamera();
+      cameraFacing = cameraFacing === "environment" ? "user" : "environment";
+      switchButton.textContent = cameraFacing === "environment"
+        ? "Переключить на фронтальную камеру"
+        : "Переключить на основную камеру";
+      await startCamera();
+    });
+
+    captureButton?.addEventListener("click", () => {
+      if (!stream) {
+        startCamera();
+        return;
+      }
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          message.textContent = "Не удалось сделать фото. Повторите снимок.";
+          return;
+        }
+        photoBlob = blob;
+        video.hidden = true;
+        canvas.hidden = false;
+        captureButton.hidden = true;
+        retakeButton.hidden = false;
+        checkInButton.disabled = false;
+        message.textContent = "Фото готово. Проверьте изображение и заступайте.";
+      }, "image/jpeg", 0.92);
+    });
+
+    retakeButton?.addEventListener("click", () => {
+      photoBlob = null;
+      canvas.hidden = true;
+      video.hidden = false;
+      captureButton.hidden = false;
+      retakeButton.hidden = true;
+      checkInButton.disabled = true;
+      message.textContent = "Сделайте новое фото.";
+    });
+
+    checkInButton?.addEventListener("click", () => {
+      if (!photoBlob) {
+        message.textContent = "Сначала сделайте актуальное фото.";
+        return;
+      }
+      message.textContent = "Отправляем актуальное фото...";
+      const data = new FormData();
+      data.append("photo", photoBlob, "zastupienie.jpg");
+      checkInButton.disabled = true;
+      fetch(form.action, { method: "POST", body: data }).then(async (response) => {
+        if (response.redirected) {
+          window.location.href = response.url;
+        } else if (!response.ok) {
+          document.open();
+          document.write(await response.text());
+          document.close();
+        }
+      }).catch(() => {
+        checkInButton.disabled = false;
+        message.textContent = "Не удалось отправить фото. Повторите попытку.";
+      });
+    });
+
+    startButton?.addEventListener("click", startCamera);
+  })();
+</script>
+{% endblock %}

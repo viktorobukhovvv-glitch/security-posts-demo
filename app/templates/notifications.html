@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Уведомления{% endblock %}
+{% block content %}
+<h1>Уведомления</h1>
+<div class="panel">
+  {% if notification_groups %}
+    {% for group in notification_groups %}
+      <section class="panel notification-group">
+        <h2>{{ group.subject }}</h2>
+        <ul class="list">
+      {% for item in group.problems %}
+        <li class="notification">
+          <strong>{{ item.title }}</strong>
+          <p>{{ item.message }}</p>
+          <small>{{ item.created_at|ru_datetime }}</small>
+          {% if not item.is_read %}
+            <form action="/notifications/{{ item.id }}/read" method="post">
+              <button type="submit">Отметить прочитанным</button>
+            </form>
+          {% else %}
+            <small>Прочитано</small>
+          {% endif %}
+        </li>
+      {% endfor %}
+        </ul>
+      </section>
+    {% endfor %}
+  {% else %}
+    <p>Уведомлений нет.</p>
+  {% endif %}
+</div>
+{% endblock %}
