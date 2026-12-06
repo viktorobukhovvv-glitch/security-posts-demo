@@ -122,7 +122,8 @@ def init_db() -> None:
                 message TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 is_read INTEGER DEFAULT 0,
-                priority TEXT DEFAULT 'normal'
+                priority TEXT DEFAULT 'normal',
+                dedupe_key TEXT
             );
 
             CREATE TABLE IF NOT EXISTS document_types (
@@ -150,6 +151,23 @@ def init_db() -> None:
             }
             if "is_active" not in columns:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN is_active INTEGER DEFAULT 1")
+        post_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(posts)").fetchall()
+        }
+        if "patrol_interval_hours" not in post_columns:
+            conn.execute(
+                "ALTER TABLE posts ADD COLUMN patrol_interval_hours INTEGER DEFAULT 2"
+            )
+        notification_columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(notifications)").fetchall()
+        }
+        if "dedupe_key" not in notification_columns:
+            conn.execute("ALTER TABLE notifications ADD COLUMN dedupe_key TEXT")
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_notifications_dedupe "
+            "ON notifications(user_id, dedupe_key) WHERE dedupe_key IS NOT NULL"
+        )
 
     if not _has_seed_data():
         reset_demo_data()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import math
@@ -753,19 +754,21 @@ def update_object(object_id: int, **values) -> bool:
 
 
 def create_post(object_id: int, name: str, mode: str, start_time: str, end_time: str,
-                report_interval_hours: int, inventory: str) -> int:
+                report_interval_hours: int, inventory: str,
+                patrol_interval_hours: int = 2) -> int:
     with _connect() as conn:
         cursor = conn.execute(
-            "INSERT INTO posts (object_id, name, mode, start_time, end_time, report_interval_hours, inventory, is_active) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
-            (object_id, name, mode, start_time, end_time, report_interval_hours or 4, inventory),
+            "INSERT INTO posts (object_id, name, mode, start_time, end_time, report_interval_hours, "
+            "patrol_interval_hours, inventory, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
+            (object_id, name, mode, start_time, end_time, report_interval_hours or 4,
+             patrol_interval_hours, inventory),
         )
         return cursor.lastrowid
 
 
 def update_post(post_id: int, **values) -> bool:
     allowed = {"object_id", "name", "mode", "start_time", "end_time",
-               "report_interval_hours", "inventory"}
+               "report_interval_hours", "patrol_interval_hours", "inventory"}
     fields = {key: value for key, value in values.items() if key in allowed}
     if not fields:
         return False
@@ -918,6 +921,193 @@ def generate_document_notifications() -> int:
                         (recipient_id, title, message, datetime.now().isoformat()),
                     )
                     created += 1
+    return created
+
+
+def evaluate_scheduled_shift_violations(
+    now: datetime,
+    check_in_grace_minutes: int,
+    inventory_grace_minutes: int,
+    action_grace_minutes: int,
+) -> int:
+    if min(
+        check_in_grace_minutes,
+        inventory_grace_minutes,
+        action_grace_minutes,
+    ) < 0:
+        raise ValueError("Допуски времени не могут быть отрицательными")
+
+    history_start = now - timedelta(hours=48)
+    with _connect() as conn:
+        shifts = conn.execute(
+            """
+            SELECT s.id, s.employee_id, s.started_at, s.ended_at,
+                   e.full_name AS employee_name, p.name AS post_name,
+                   p.inventory, p.report_interval_hours, p.patrol_interval_hours,
+                   o.name AS object_name
+            FROM shifts s
+            JOIN employees e ON e.id = s.employee_id
+            JOIN posts p ON p.id = s.post_id
+            JOIN objects o ON o.id = p.object_id
+            WHERE s.started_at <= ? AND s.ended_at >= ?
+            ORDER BY s.started_at
+            """,
+            (now.isoformat(), history_start.isoformat()),
+        ).fetchall()
+        events_by_shift: dict[int, list[dict[str, Any]]] = {}
+        for event in conn.execute(
+            """
+            SELECT shift_id, event_type, occurred_at, details
+            FROM shift_events
+            ORDER BY occurred_at, id
+            """
+        ).fetchall():
+            events_by_shift.setdefault(event["shift_id"], []).append(dict(event))
+        recipients = [
+            row["id"]
+            for row in conn.execute(
+                "SELECT id, roles FROM users"
+            ).fetchall()
+            if {"chief", "admin"}.intersection(row["roles"].split(","))
+        ]
+
+        created = 0
+        for shift in shifts:
+            shift_id = shift["id"]
+            start = parse_iso(shift["started_at"])
+            end = parse_iso(shift["ended_at"])
+            if not start or not end:
+                continue
+            events = events_by_shift.get(shift_id, [])
+            check_ins = [
+                parse_iso(event["occurred_at"])
+                for event in events
+                if event["event_type"] == "check_in"
+            ]
+            check_in_times = [event_time for event_time in check_ins if event_time]
+            check_in_time = check_in_times[0] if check_in_times else None
+            subject = (
+                f"{shift['employee_name']}: объект «{shift['object_name']}», "
+                f"пост «{shift['post_name']}»"
+            )
+
+            def notify(title: str, message: str, key: str) -> None:
+                nonlocal created
+                before = conn.total_changes
+                conn.executemany(
+                    """
+                    INSERT OR IGNORE INTO notifications
+                        (user_id, title, message, created_at, is_read, priority, dedupe_key)
+                    VALUES (?, ?, ?, ?, 0, 'high', ?)
+                    """,
+                    [
+                        (user_id, title, message, now.isoformat(), key)
+                        for user_id in recipients
+                    ],
+                )
+                created += conn.total_changes - before
+
+            check_in_deadline = start + timedelta(minutes=check_in_grace_minutes)
+            if now >= check_in_deadline and (
+                check_in_time is None or check_in_time > check_in_deadline
+            ):
+                detail = (
+                    f"Фактически заступил в {format_datetime(check_in_time.isoformat())}."
+                    if check_in_time
+                    else "Заступление не зарегистрировано."
+                )
+                notify(
+                    "Охранник не заступил вовремя",
+                    f"{subject}: заступление не отмечено в допуск "
+                    f"{check_in_grace_minutes} мин. {detail}",
+                    f"shift:{shift_id}:check-in",
+                )
+
+            if check_in_time:
+                inventory_text = shift["inventory"] or "[]"
+                try:
+                    inventory_items = ast.literal_eval(inventory_text)
+                except (ValueError, SyntaxError) as exc:
+                    raise ValueError(
+                        f"Не удалось прочитать опись поста {shift['post_name']!r}"
+                    ) from exc
+                if not isinstance(inventory_items, (list, tuple)):
+                    raise ValueError(
+                        f"Опись поста {shift['post_name']!r} должна быть списком"
+                    )
+                has_inventory = any(
+                    event["event_type"] == "inventory" for event in events
+                )
+                inventory_deadline = check_in_time + timedelta(
+                    minutes=inventory_grace_minutes
+                )
+                if inventory_items and not has_inventory and now >= inventory_deadline:
+                    notify(
+                        "Не отмечена опись имущества",
+                        f"{subject}: опись не отмечена в течение "
+                        f"{inventory_grace_minutes} мин. после заступления.",
+                        f"shift:{shift_id}:inventory",
+                    )
+
+                for event_type, label, interval_value in (
+                    ("report", "Доклад «всё в порядке»", shift["report_interval_hours"]),
+                    ("patrol", "Обход", shift["patrol_interval_hours"]),
+                ):
+                    interval_hours = max(1, int(interval_value or 1))
+                    action_times = [check_in_time]
+                    action_times.extend(
+                        event_time
+                        for event in events
+                        if event["event_type"] == event_type
+                        and (event_time := parse_iso(event["occurred_at"]))
+                        and event_time >= check_in_time
+                    )
+                    action_times.sort()
+                    overdue_delta = timedelta(
+                        hours=interval_hours, minutes=action_grace_minutes
+                    )
+                    for index, last_action_time in enumerate(action_times):
+                        deadline = last_action_time + overdue_delta
+                        next_action_time = (
+                            action_times[index + 1]
+                            if index + 1 < len(action_times)
+                            else None
+                        )
+                        if next_action_time is not None and next_action_time <= deadline:
+                            continue
+                        if next_action_time is None and now < deadline:
+                            continue
+                        notify(
+                            f"Пропущен: {label.lower()}",
+                            f"{subject}: после последнего действия прошло больше "
+                            f"{interval_hours} ч. Допуск — {action_grace_minutes} мин.",
+                            f"shift:{shift_id}:{event_type}:{last_action_time.isoformat()}",
+                        )
+
+            handovers = [
+                parse_iso(event["occurred_at"])
+                for event in events
+                if event["event_type"] == "handover"
+            ]
+            handover_times = [event_time for event_time in handovers if event_time]
+            handover_time = handover_times[-1] if handover_times else None
+            handover_deadline = end + timedelta(minutes=action_grace_minutes)
+            if now >= handover_deadline and (
+                handover_time is None or handover_time > handover_deadline
+            ):
+                detail = (
+                    f"Фактическое время сдачи: {format_datetime(handover_time.isoformat())}."
+                    if handover_time
+                    else "Сдача смены не зарегистрирована."
+                )
+                notify(
+                    "Смена не сдана вовремя",
+                    f"{subject}: после окончания смены прошло больше "
+                    f"{action_grace_minutes} мин. {detail}",
+                    f"shift:{shift_id}:handover",
+                )
+
+        conn.commit()
     return created
 
 

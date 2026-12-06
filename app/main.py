@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 import ast
 import json
 import logging
 import os
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from datetime import datetime
+from typing import AsyncGenerator
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -31,6 +34,7 @@ from app.services import (
     employee_card_list,
     employee_documents,
     employee_by_user_id,
+    evaluate_scheduled_shift_violations,
     generate_document_notifications,
     format_datetime,
     log_shift_event,
@@ -92,7 +96,69 @@ if APP_ENV == "production" and (
 if APP_ENV == "production" and not COOKIE_SECURE:
     raise RuntimeError("В production COOKIE_SECURE должен быть включён")
 
-app = FastAPI(title="Платформа управления постами охраны")
+def notification_monitor_settings() -> tuple[int, int, int, int]:
+    settings = (
+        ("SHIFT_CHECK_IN_GRACE_MINUTES", 10, 0),
+        ("SHIFT_INVENTORY_GRACE_MINUTES", 15, 0),
+        ("SHIFT_ACTION_GRACE_MINUTES", 10, 0),
+        ("NOTIFICATION_CHECK_INTERVAL_SECONDS", 60, 5),
+    )
+    values = []
+    for name, default, minimum in settings:
+        raw_value = os.getenv(name, str(default))
+        try:
+            value = int(raw_value)
+        except ValueError as exc:
+            raise RuntimeError(f"Параметр {name} должен быть целым числом") from exc
+        if value < minimum:
+            raise RuntimeError(f"Параметр {name} не может быть меньше {minimum}")
+        values.append(value)
+    return tuple(values)
+
+
+async def notification_monitor_loop(
+    settings: tuple[int, int, int, int],
+) -> None:
+    check_in_grace, inventory_grace, action_grace, interval = settings
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            documents_created = await asyncio.to_thread(generate_document_notifications)
+            if documents_created:
+                logger.info("Создано уведомлений о документах: %s", documents_created)
+        except Exception:
+            logger.exception("Ошибка автоматической проверки сроков документов")
+        try:
+            violations_created = await asyncio.to_thread(
+                evaluate_scheduled_shift_violations,
+                datetime.now(),
+                check_in_grace,
+                inventory_grace,
+                action_grace,
+            )
+            if violations_created:
+                logger.info("Создано уведомлений о нарушениях смен: %s", violations_created)
+        except Exception:
+            logger.exception("Ошибка автоматической проверки нарушений смен")
+
+
+@asynccontextmanager
+async def app_lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
+    init_db()
+    generate_document_notifications()
+    settings = notification_monitor_settings()
+    monitor_task = asyncio.create_task(notification_monitor_loop(settings))
+    try:
+        yield
+    finally:
+        monitor_task.cancel()
+        try:
+            await monitor_task
+        except asyncio.CancelledError:
+            pass
+
+
+app = FastAPI(title="Платформа управления постами охраны", lifespan=app_lifespan)
 app.add_middleware(
     SessionMiddleware,
     secret_key=APP_SECRET,
@@ -252,12 +318,6 @@ def require_roles(*roles):
         return user
 
     return _dependency
-
-
-@app.on_event("startup")
-def startup_event():
-    init_db()
-    generate_document_notifications()
 
 
 @app.get("/", response_class=RedirectResponse)
@@ -838,7 +898,8 @@ def post_create(
     mode: str = Form(...),
     start_time: str = Form(...),
     end_time: str = Form(...),
-    report_interval_hours: int = Form(4),
+    report_interval_hours: int = Form(4, ge=1),
+    patrol_interval_hours: int = Form(2, ge=1),
     inventory: str = Form(""),
     user: dict = Depends(require_roles("admin", "chief")),
 ):
@@ -849,7 +910,10 @@ def post_create(
         items = [str(item).strip() for item in parsed] if isinstance(parsed, (list, tuple)) else []
     except (ValueError, SyntaxError):
         items = [item.strip() for item in inventory.split(",") if item.strip()]
-    create_post(object_id, name, mode, start_time, end_time, report_interval_hours, json.dumps(items, ensure_ascii=False))
+    create_post(
+        object_id, name, mode, start_time, end_time, report_interval_hours,
+        json.dumps(items, ensure_ascii=False), patrol_interval_hours,
+    )
     return RedirectResponse(url="/posts", status_code=303)
 
 
@@ -861,7 +925,8 @@ def post_edit(
     mode: str = Form(...),
     start_time: str = Form(...),
     end_time: str = Form(...),
-    report_interval_hours: int = Form(4),
+    report_interval_hours: int = Form(4, ge=1),
+    patrol_interval_hours: int = Form(2, ge=1),
     inventory: str = Form(""),
     user: dict = Depends(require_roles("admin", "chief")),
 ):
@@ -875,6 +940,7 @@ def post_edit(
     if not update_post(post_id, object_id=object_id, name=name, mode=mode,
                        start_time=start_time, end_time=end_time,
                        report_interval_hours=report_interval_hours,
+                       patrol_interval_hours=patrol_interval_hours,
                        inventory=json.dumps(items, ensure_ascii=False)):
         raise HTTPException(status_code=404, detail="Пост не найден")
     return RedirectResponse(url="/posts", status_code=303)

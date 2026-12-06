@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import time
 from datetime import date, datetime, timedelta
 
 from fastapi.testclient import TestClient
@@ -10,6 +11,7 @@ from app.main import app
 from app.services import (
     current_guard_shift,
     detect_schedule_conflicts,
+    evaluate_scheduled_shift_violations,
     employee_by_user_id,
     user_by_username,
     verify_password,
@@ -221,6 +223,178 @@ def test_guard_actions_are_private_and_create_alerts() -> None:
         client.post("/login", data={"username": "guard2", "password": "guard123"})
         forbidden_shift = client.post(f"/guard/shift/{shift['id']}/report")
         assert forbidden_shift.status_code == 404
+
+
+def test_scheduled_monitor_creates_all_overdue_shift_alerts_once() -> None:
+    reset_demo_data()
+    now = datetime(2099, 1, 1, 12, 0)
+    with _connect() as conn:
+        post = conn.execute(
+            "SELECT id FROM posts ORDER BY id LIMIT 1"
+        ).fetchone()
+        employee = conn.execute(
+            "SELECT id FROM employees WHERE full_name = 'Иван Петров'"
+        ).fetchone()
+        conn.execute(
+            "UPDATE posts SET report_interval_hours = 2, patrol_interval_hours = 1 "
+            "WHERE id = ?",
+            (post["id"],),
+        )
+        conn.execute(
+            "INSERT INTO shifts (post_id, employee_id, started_at, ended_at, status) "
+            "VALUES (?, ?, ?, ?, 'planned')",
+            (
+                post["id"],
+                employee["id"],
+                (now - timedelta(hours=8)).isoformat(),
+                (now - timedelta(hours=1)).isoformat(),
+            ),
+        )
+        shift_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        conn.execute(
+            "INSERT INTO shift_events (shift_id, employee_id, event_type, details, occurred_at) "
+            "VALUES (?, ?, 'check_in', '', ?)",
+            (shift_id, employee["id"], (now - timedelta(hours=7, minutes=30)).isoformat()),
+        )
+
+    created = evaluate_scheduled_shift_violations(
+        now,
+        check_in_grace_minutes=10,
+        inventory_grace_minutes=15,
+        action_grace_minutes=10,
+    )
+    repeated = evaluate_scheduled_shift_violations(
+        now,
+        check_in_grace_minutes=10,
+        inventory_grace_minutes=15,
+        action_grace_minutes=10,
+    )
+
+    with _connect() as conn:
+        alerts = conn.execute(
+            "SELECT DISTINCT title FROM notifications WHERE dedupe_key LIKE ?",
+            (f"shift:{shift_id}:%",),
+        ).fetchall()
+    assert created == 10
+    assert repeated == 0
+    assert {row["title"] for row in alerts} == {
+        "Охранник не заступил вовремя",
+        "Не отмечена опись имущества",
+        "Пропущен: доклад «всё в порядке»",
+        "Пропущен: обход",
+        "Смена не сдана вовремя",
+    }
+
+
+def test_scheduled_monitor_respects_check_in_grace_period() -> None:
+    reset_demo_data()
+    shift_start = datetime(2099, 1, 1, 12, 0)
+    with _connect() as conn:
+        post = conn.execute("SELECT id FROM posts ORDER BY id LIMIT 1").fetchone()
+        employee = conn.execute(
+            "SELECT id FROM employees WHERE full_name = 'Иван Петров'"
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO shifts (post_id, employee_id, started_at, ended_at, status) "
+            "VALUES (?, ?, ?, ?, 'planned')",
+            (
+                post["id"],
+                employee["id"],
+                shift_start.isoformat(),
+                (shift_start + timedelta(hours=8)).isoformat(),
+            ),
+        )
+
+    within_grace = evaluate_scheduled_shift_violations(
+        shift_start + timedelta(minutes=9),
+        check_in_grace_minutes=10,
+        inventory_grace_minutes=15,
+        action_grace_minutes=10,
+    )
+    after_grace = evaluate_scheduled_shift_violations(
+        shift_start + timedelta(minutes=11),
+        check_in_grace_minutes=10,
+        inventory_grace_minutes=15,
+        action_grace_minutes=10,
+    )
+
+    assert within_grace == 0
+    assert after_grace == 2
+    with _connect() as conn:
+        alert = conn.execute(
+            "SELECT title FROM notifications WHERE dedupe_key LIKE 'shift:%:check-in'"
+        ).fetchone()
+    assert alert["title"] == "Охранник не заступил вовремя"
+
+
+def test_notification_monitor_runs_without_page_requests(monkeypatch) -> None:
+    reset_demo_data()
+    now = datetime.now().replace(microsecond=0)
+    with _connect() as conn:
+        post = conn.execute("SELECT id FROM posts ORDER BY id LIMIT 1").fetchone()
+        employee = conn.execute(
+            "SELECT id FROM employees WHERE full_name = 'Иван Петров'"
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO shifts (post_id, employee_id, started_at, ended_at, status) "
+            "VALUES (?, ?, ?, ?, 'planned')",
+            (
+                post["id"],
+                employee["id"],
+                (now - timedelta(minutes=11)).isoformat(),
+                (now + timedelta(hours=8)).isoformat(),
+            ),
+        )
+        shift_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+    monkeypatch.setattr(
+        "app.main.notification_monitor_settings",
+        lambda: (10, 15, 10, 5),
+    )
+    with TestClient(app):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            with _connect() as conn:
+                alert = conn.execute(
+                    "SELECT id FROM notifications WHERE dedupe_key = ? LIMIT 1",
+                    (f"shift:{shift_id}:check-in",),
+                ).fetchone()
+            if alert:
+                break
+            time.sleep(0.1)
+
+    assert alert is not None
+
+
+def test_post_patrol_interval_can_be_configured() -> None:
+    reset_demo_data()
+    with TestClient(app, follow_redirects=False) as client:
+        client.post("/login", data={"username": "chief", "password": "chief123"})
+        with _connect() as conn:
+            object_id = conn.execute(
+                "SELECT id FROM objects ORDER BY id LIMIT 1"
+            ).fetchone()["id"]
+        response = client.post(
+            "/posts",
+            data={
+                "object_id": object_id,
+                "name": "Проверочный пост",
+                "mode": "day",
+                "start_time": "08:00",
+                "end_time": "20:00",
+                "report_interval_hours": 4,
+                "patrol_interval_hours": 3,
+                "inventory": "",
+            },
+        )
+
+    assert response.status_code == 303
+    with _connect() as conn:
+        post = conn.execute(
+            "SELECT patrol_interval_hours FROM posts WHERE name = ?",
+            ("Проверочный пост",),
+        ).fetchone()
+    assert post["patrol_interval_hours"] == 3
 
 
 def test_guard_action_confirmation_shows_label_and_readable_time() -> None:

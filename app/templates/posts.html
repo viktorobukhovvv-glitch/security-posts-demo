@@ -16,6 +16,7 @@
       <span class="ru-picker-row"><input type="text" name="end_time" placeholder="ЧЧ:ММ" maxlength="5" inputmode="numeric" required /><button type="button" data-native-picker="time" data-target="end_time">Выбрать время</button></span>
     </label>
     <label>Интервал докладов, ч<input type="number" name="report_interval_hours" value="4" /></label>
+    <label>Интервал обходов, ч<input type="number" name="patrol_interval_hours" value="2" min="1" required /></label>
     <label>Опись имущества через запятую<input name="inventory" /></label>
     <button type="submit">Создать пост</button>
   </form>
@@ -35,6 +36,7 @@
           <span class="ru-picker-row"><input type="text" name="start_time" value="{{ post.start_time }}" placeholder="ЧЧ:ММ" maxlength="5" inputmode="numeric" required /><button type="button" data-native-picker="time" data-target="start_time">Выбрать время</button></span>
           <span class="ru-picker-row"><input type="text" name="end_time" value="{{ post.end_time }}" placeholder="ЧЧ:ММ" maxlength="5" inputmode="numeric" required /><button type="button" data-native-picker="time" data-target="end_time">Выбрать время</button></span>
           <input type="number" name="report_interval_hours" value="{{ post.report_interval_hours }}" />
+          <input type="number" name="patrol_interval_hours" value="{{ post.patrol_interval_hours }}" min="1" required />
           <input name="inventory" value="{{ post.inventory }}" />
           <button type="submit">Сохранить</button>
         </form>
