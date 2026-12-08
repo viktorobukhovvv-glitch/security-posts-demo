@@ -71,6 +71,88 @@
     <a class="button-link" href="/schedule?view=week&amp;week={{ week_offset + 1 }}">Следующая неделя →</a>
   {% endif %}
 </div>
+{% if view_mode == 'month' %}
+{% set weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"] %}
+<div class="month-calendar">
+  <div class="month-weekdays" aria-hidden="true">
+    {% for weekday in weekdays %}<div>{{ weekday }}</div>{% endfor %}
+  </div>
+  <div class="month-days">
+    {% for _ in range(period_start.weekday()) %}
+      <div class="month-day-empty" aria-hidden="true"></div>
+    {% endfor %}
+    {% for day in week_days %}
+      {% set day_index = loop.index0 %}
+      {% set marker = calendar_days.get(day.isoformat()) %}
+      {% set day_state = namespace(shift_count=0, hole_count=0) %}
+      {% for row in rows %}
+        {% set cell = row.cells[day_index] %}
+        {% set day_state.shift_count = day_state.shift_count + (cell.shifts|length) %}
+        {% if cell.hole %}{% set day_state.hole_count = day_state.hole_count + 1 %}{% endif %}
+      {% endfor %}
+      <section class="month-day{% if day.weekday() >= 5 %} month-weekend{% endif %}">
+        <header class="month-day-header">
+          <strong>{{ day.strftime("%d.%m") }} <small>{{ weekdays[day.weekday()] }}</small></strong>
+          {% if marker %}<small class="calendar-marker {{ marker.kind }}">{{ marker.label }}</small>{% endif %}
+        </header>
+        <div class="month-day-summary">
+          <span>{% if day_state.shift_count %}Смен: {{ day_state.shift_count }}{% else %}Смен нет{% endif %}</span>
+          {% if day_state.hole_count %}<span class="month-gap-count">Пробелы: {{ day_state.hole_count }}</span>{% endif %}
+        </div>
+        <div class="month-day-items">
+          {% set shown_breaks = namespace(values=[]) %}
+          {% for row in rows %}
+            {% set cell = row.cells[day_index] %}
+            {% if cell.object_break and cell.object_break not in shown_breaks.values %}
+              {% set shown_breaks.values = shown_breaks.values + [cell.object_break] %}
+              <small class="calendar-marker object-break">{{ cell.object_break }}</small>
+            {% endif %}
+            {% for shift in cell.shifts %}
+              <article class="month-shift{% if shift.has_conflict %} month-shift-conflict{% endif %}{% if shift.is_own %} personal-shift{% endif %}">
+                <strong class="month-shift-post" title="{{ row.object }} · {{ row.post }}">{{ row.post }}</strong>
+                <span class="month-shift-employee">{{ shift.employee }}</span>
+                <span class="month-shift-time">{{ shift.start_time }}–{{ shift.end_time }}{% if shift.overnight %} (+1 день){% endif %}</span>
+                {% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
+                  <details class="shift-actions">
+                    <summary aria-label="Действия со сменой" title="Действия со сменой">⋯</summary>
+                    <form action="/schedule/shift/{{ shift.id }}/replace" method="post" class="replace-form">
+                      <select name="employee_id" aria-label="Замена охранника">
+                        {% for employee in replacement_employees %}
+                          <option value="{{ employee.id }}">{{ employee.full_name }}</option>
+                        {% endfor %}
+                      </select>
+                      <button type="submit">Заменить</button>
+                    </form>
+                    <form action="/schedule/shift/{{ shift.id }}/delete" method="post" class="delete-form">
+                      <button type="submit" class="danger-button">Удалить смену</button>
+                    </form>
+                  </details>
+                {% endif %}
+              </article>
+            {% endfor %}
+          {% endfor %}
+          {% if day_state.hole_count %}
+            <details class="month-gaps">
+              <summary>Показать посты с пробелами ({{ day_state.hole_count }})</summary>
+              <ul>
+                {% for row in rows %}
+                  {% set cell = row.cells[day_index] %}
+                  {% if cell.hole %}
+                    <li>{{ row.object }} · {{ row.post }}{% if cell.object_hours %} · {{ cell.object_hours }}{% endif %}</li>
+                  {% endif %}
+                {% endfor %}
+              </ul>
+            </details>
+          {% endif %}
+        </div>
+      </section>
+    {% endfor %}
+    {% for _ in range(6 - period_end.weekday()) %}
+      <div class="month-day-empty" aria-hidden="true"></div>
+    {% endfor %}
+  </div>
+</div>
+{% else %}
 <div class="schedule-wrap">
 <table class="table schedule-grid">
   <thead>
@@ -141,6 +223,7 @@
   </tbody>
 </table>
 </div>
+{% endif %}
 
 <div class="panel">
   <h2>Конфликты</h2>
