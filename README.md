@@ -97,7 +97,7 @@ docker compose up -d --build
 Для просмотра журналов: `docker compose logs -f app caddy`. Для сброса демо-данных на VPS:
 
 ```bash
-docker compose exec app python -c "from app.database import reset_demo_data; reset_demo_data()"
+docker compose exec app python -m app.reset_demo
 ```
 
 ## Пользователи для входа
@@ -120,13 +120,13 @@ docker compose exec app python -c "from app.database import reset_demo_data; res
 macOS/Linux (в активированном виртуальном окружении):
 
 ```bash
-python -c "from app.database import reset_demo_data; reset_demo_data()"
+python -m app.reset_demo
 ```
 
 Windows PowerShell:
 
 ```powershell
-.\.venv\Scripts\python.exe -c "from app.database import reset_demo_data; reset_demo_data()"
+.\.venv\Scripts\python.exe -m app.reset_demo
 ```
 
 ## Ограничения демо
