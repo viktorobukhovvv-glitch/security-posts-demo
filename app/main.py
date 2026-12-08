@@ -5,10 +5,11 @@ import ast
 import json
 import logging
 import os
+import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import AsyncGenerator
 
 from dotenv import load_dotenv
@@ -20,6 +21,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.database import init_db, reset_demo_data
+from app.timezones import DEFAULT_TIMEZONE, UTC, get_timezone, local_today
 from app.services import (
     current_guard_shift,
     active_employees,
@@ -41,6 +43,7 @@ from app.services import (
     mark_notification_read,
     notification_list,
     replace_shift_employee,
+    schedule_month_grid,
     schedule_week_grid,
     shift_for_employee,
     shift_event_list,
@@ -60,7 +63,6 @@ from app.services import (
     deactivate_entity,
     add_shift,
     delete_shift,
-    check_in_list,
     check_in_photo,
     create_employee,
     update_employee,
@@ -72,6 +74,7 @@ from app.services import (
     update_user_account,
     delete_user,
     notification_groups,
+    shift_event_log,
     group_schedule_conflicts,
     user_by_username,
     verify_password,
@@ -81,18 +84,21 @@ BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
 APP_ENV = os.getenv("APP_ENV", "development").lower()
-APP_SECRET = os.getenv("APP_SECRET", "development-only-secret")
+configured_app_secret = os.getenv("APP_SECRET", "").strip()
+APP_SECRET = configured_app_secret or secrets.token_urlsafe(48)
 SESSION_COOKIE = "security_session"
 COOKIE_SECURE = os.getenv(
     "COOKIE_SECURE",
     "true" if APP_ENV == "production" else "false",
 ).lower() in {"1", "true", "yes"}
 if APP_ENV == "production" and (
-    APP_SECRET == "development-only-secret"
-    or "replace-with" in APP_SECRET.lower()
-    or len(APP_SECRET) < 32
+    not configured_app_secret
+    or "replace-with" in configured_app_secret.lower()
+    or len(configured_app_secret) < 32
 ):
     raise RuntimeError("В production задайте APP_SECRET длиной не менее 32 символов")
+if APP_ENV == "production":
+    APP_SECRET = configured_app_secret
 if APP_ENV == "production" and not COOKIE_SECURE:
     raise RuntimeError("В production COOKIE_SECURE должен быть включён")
 
@@ -123,15 +129,9 @@ async def notification_monitor_loop(
     while True:
         await asyncio.sleep(interval)
         try:
-            documents_created = await asyncio.to_thread(generate_document_notifications)
-            if documents_created:
-                logger.info("Создано уведомлений о документах: %s", documents_created)
-        except Exception:
-            logger.exception("Ошибка автоматической проверки сроков документов")
-        try:
             violations_created = await asyncio.to_thread(
                 evaluate_scheduled_shift_violations,
-                datetime.now(),
+                datetime.now(UTC),
                 check_in_grace,
                 inventory_grace,
                 action_grace,
@@ -142,18 +142,43 @@ async def notification_monitor_loop(
             logger.exception("Ошибка автоматической проверки нарушений смен")
 
 
+def seconds_until_document_notification(now: datetime | None = None) -> float:
+    current_time = now or datetime.now()
+    next_run = current_time.replace(hour=9, minute=0, second=0, microsecond=0)
+    if next_run <= current_time:
+        next_run += timedelta(days=1)
+    return (next_run - current_time).total_seconds()
+
+
+async def document_notification_loop() -> None:
+    while True:
+        await asyncio.sleep(seconds_until_document_notification())
+        try:
+            created = await asyncio.to_thread(generate_document_notifications)
+            if created:
+                logger.info("Создано ежедневных уведомлений о документах: %s", created)
+        except Exception:
+            logger.exception("Ошибка ежедневной проверки сроков документов")
+
+
 @asynccontextmanager
 async def app_lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
     init_db()
     generate_document_notifications()
     settings = notification_monitor_settings()
     monitor_task = asyncio.create_task(notification_monitor_loop(settings))
+    document_task = asyncio.create_task(document_notification_loop())
     try:
         yield
     finally:
         monitor_task.cancel()
+        document_task.cancel()
         try:
             await monitor_task
+        except asyncio.CancelledError:
+            pass
+        try:
+            await document_task
         except asyncio.CancelledError:
             pass
 
@@ -185,6 +210,16 @@ def format_date_ru(value: str) -> str:
 
 templates.env.filters["ru_date"] = format_date_ru
 
+WEEKDAY_NAMES = (
+    "Понедельник",
+    "Вторник",
+    "Среда",
+    "Четверг",
+    "Пятница",
+    "Суббота",
+    "Воскресенье",
+)
+
 
 def parse_russian_date(value: str) -> str:
     value = (value or "").strip()
@@ -206,6 +241,69 @@ def parse_russian_time(value: str) -> str:
         except ValueError:
             pass
     raise HTTPException(status_code=400, detail="Введите время в формате ЧЧ:ММ")
+
+
+def parse_object_calendar_form(form) -> tuple[str, str, str, str]:
+    selected_days = set()
+    for raw_value in form.getlist("working_days"):
+        for value in str(raw_value).split(","):
+            if not value.strip():
+                continue
+            try:
+                weekday = int(value)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail="Проверьте рабочие дни объекта") from exc
+            if weekday not in range(7):
+                raise HTTPException(status_code=400, detail="Проверьте рабочие дни объекта")
+            selected_days.add(weekday)
+
+    weekly_hours = {}
+    for weekday in sorted(selected_days):
+        start_time = parse_russian_time(form.get(f"hours_{weekday}_start", ""))
+        end_time = parse_russian_time(form.get(f"hours_{weekday}_end", ""))
+        if start_time == end_time:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Начало и окончание работы в день «{WEEKDAY_NAMES[weekday]}» совпадают",
+            )
+        weekly_hours[str(weekday)] = {"start": start_time, "end": end_time}
+
+    breaks = []
+    for line_number, line in enumerate(form.get("break_periods", "").splitlines(), start=1):
+        line = line.strip()
+        if not line:
+            continue
+        parts = [part.strip() for part in line.split(";", 2)]
+        if len(parts) < 2:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Строка перерыва {line_number}: укажите начало и окончание через точку с запятой",
+            )
+        start = parse_russian_date(parts[0])
+        end = parse_russian_date(parts[1])
+        if end < start:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Строка перерыва {line_number}: окончание раньше начала",
+            )
+        breaks.append({
+            "start": start,
+            "end": end,
+            "name": parts[2] if len(parts) == 3 and parts[2] else "Перерыв объекта",
+        })
+
+    timezone_name = str(form.get("timezone", DEFAULT_TIMEZONE)).strip() or DEFAULT_TIMEZONE
+    try:
+        get_timezone(timezone_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return (
+        ",".join(str(day) for day in sorted(selected_days)),
+        json.dumps(weekly_hours, ensure_ascii=False),
+        json.dumps(breaks, ensure_ascii=False),
+        timezone_name,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -380,14 +478,14 @@ def logout(request: Request):
 @app.get("/check-ins", response_class=HTMLResponse)
 def check_ins(
     request: Request,
-    user: dict = Depends(require_roles("admin", "chief")),
+    user: dict = Depends(require_roles("admin", "chief", "director", "accountant")),
 ):
     return templates.TemplateResponse(
         "check_ins.html",
         {
             "request": request,
             "user": user,
-            "check_ins": check_in_list(),
+            "shift_events": shift_event_log(),
         },
     )
 
@@ -395,7 +493,7 @@ def check_ins(
 @app.get("/check-ins/photo/{event_id}")
 def check_in_photo_view(
     event_id: int,
-    user: dict = Depends(require_roles("admin", "chief")),
+    user: dict = Depends(require_roles("admin", "chief", "director", "accountant")),
 ):
     photo = check_in_photo(event_id)
     if not photo:
@@ -408,9 +506,14 @@ def dashboard(
     request: Request,
     user: dict = Depends(require_roles("admin", "chief", "director", "accountant", "guard")),
 ):
-    summary = dashboard_summary()
-    conflicts = detect_schedule_conflicts()
     employee = employee_by_user_id(user["id"])
+    if employee and "guard" in user["roles"].split(","):
+        summary = dashboard_summary(employee["id"])
+    else:
+        summary = dashboard_summary()
+    conflicts = detect_schedule_conflicts(
+        employee["id"] if employee and "guard" in user["roles"].split(",") else None
+    )
     shift = current_guard_shift(employee["id"]) if employee else None
     return templates.TemplateResponse(
         "dashboard.html",
@@ -434,16 +537,45 @@ def schedule(
         week_offset = int(request.query_params.get("week", "0"))
     except ValueError:
         week_offset = 0
+    try:
+        month_offset = int(request.query_params.get("month", "0"))
+    except ValueError:
+        month_offset = 0
+    view_mode = request.query_params.get("view", "week")
+    if view_mode not in {"week", "month"}:
+        view_mode = "week"
     employee = employee_by_user_id(user["id"]) if "guard" in user["roles"].split(",") else None
-    week_days, rows = schedule_week_grid(week_offset, employee["id"] if employee else None)
-    conflicts = detect_schedule_conflicts()
+    if view_mode == "month":
+        period_start, period_end, period_days, rows, calendar_days = schedule_month_grid(
+            month_offset, employee["id"] if employee else None
+        )
+        week_days = period_days
+        conflicts = detect_schedule_conflicts(
+            employee["id"] if employee and "guard" in user["roles"].split(",") else None,
+            period_start,
+            period_end,
+        )
+    else:
+        week_days, rows, calendar_days = schedule_week_grid(
+            week_offset, employee["id"] if employee else None
+        )
+        conflicts = detect_schedule_conflicts(
+            employee["id"] if employee and "guard" in user["roles"].split(",") else None,
+            week_days[0],
+            week_days[6],
+        )
     return templates.TemplateResponse(
         "schedule.html",
         {
             "request": request,
             "user": user,
             "week_days": week_days,
+            "calendar_days": calendar_days,
             "week_offset": week_offset,
+            "month_offset": month_offset,
+            "view_mode": view_mode,
+            "period_start": period_start if view_mode == "month" else week_days[0],
+            "period_end": period_end if view_mode == "month" else week_days[6],
             "rows": rows,
             "conflicts": conflicts,
             "conflict_groups": group_schedule_conflicts(conflicts),
@@ -567,6 +699,7 @@ def guard_inventory(
             {"chief", "admin"},
             "Неполная опись имущества",
             f"{employee['full_name']}: на посту «{shift['post_name']}» отсутствует: {', '.join(missing)}.",
+            timezone_name=shift["timezone"],
         )
     return RedirectResponse(url="/guard?status=inventory", status_code=303)
 
@@ -610,6 +743,7 @@ def guard_handover(
         "Смена сдана",
         f"{employee['full_name']} сдал смену на посту «{shift['post_name']}».",
         "normal",
+        shift["timezone"],
     )
     return RedirectResponse(url="/guard?status=handover", status_code=303)
 
@@ -619,8 +753,17 @@ def schedule_copy_previous(
     request: Request,
     user: dict = Depends(require_roles("admin", "chief")),
 ):
-    copy_previous_week()
-    return RedirectResponse(url="/schedule?status=week-copied", status_code=303)
+    try:
+        week_offset = int(request.query_params.get("week", "0"))
+    except ValueError:
+        week_offset = 0
+    target = local_today() - timedelta(days=local_today().weekday())
+    target += timedelta(days=7 * week_offset)
+    copy_previous_week(target)
+    return RedirectResponse(
+        url=f"/schedule?week={week_offset}&status=week-copied",
+        status_code=303,
+    )
 
 
 @app.post("/schedule/add")
@@ -646,7 +789,10 @@ def schedule_add(
         raise HTTPException(status_code=400, detail="Проверьте дату и время смены")
     if end <= start:
         raise HTTPException(status_code=400, detail="Время окончания должно быть позже времени начала")
-    add_shift(post_id, employee_id, start, end)
+    try:
+        add_shift(post_id, employee_id, start, end)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return RedirectResponse(url="/schedule?status=shift-added", status_code=303)
 
 
@@ -839,7 +985,8 @@ def objects(request: Request, user: dict = Depends(require_roles("admin", "chief
 
 
 @app.post("/objects")
-def object_create(
+async def object_create(
+    request: Request,
     contract_id: int = Form(0),
     name: str = Form(...),
     address: str = Form(...),
@@ -848,16 +995,21 @@ def object_create(
     radius_m: int = Form(100),
     instruction: str = Form(""),
     required_documents: str = Form(""),
-    working_days: str = Form("0,1,2,3,4"),
+    break_periods: str = Form(""),
     user: dict = Depends(require_roles("admin", "chief")),
 ):
+    working_days, weekly_hours, calendar_breaks, timezone_name = parse_object_calendar_form(
+        await request.form()
+    )
     create_object(contract_id, name, address, latitude, longitude, radius_m, instruction,
-                  required_documents, working_days)
+                  required_documents, working_days, weekly_hours, calendar_breaks,
+                  timezone_name)
     return RedirectResponse(url="/objects", status_code=303)
 
 
 @app.post("/objects/{object_id}/edit")
-def object_edit(
+async def object_edit(
+    request: Request,
     object_id: int,
     contract_id: int = Form(0),
     name: str = Form(...),
@@ -867,13 +1019,17 @@ def object_edit(
     radius_m: int = Form(100),
     instruction: str = Form(""),
     required_documents: str = Form(""),
-    working_days: str = Form("0,1,2,3,4"),
+    break_periods: str = Form(""),
     user: dict = Depends(require_roles("admin", "chief")),
 ):
+    working_days, weekly_hours, calendar_breaks, timezone_name = parse_object_calendar_form(
+        await request.form()
+    )
     if not update_object(object_id, contract_id=contract_id or None, name=name, address=address,
                          latitude=latitude, longitude=longitude, radius_m=radius_m,
                          instruction=instruction, required_documents=required_documents,
-                         working_days=working_days):
+                         working_days=working_days, weekly_hours=weekly_hours,
+                         calendar_breaks=calendar_breaks, timezone=timezone_name):
         raise HTTPException(status_code=404, detail="Объект не найден")
     return RedirectResponse(url="/objects", status_code=303)
 

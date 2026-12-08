@@ -26,7 +26,7 @@
   {% if posts %}
   <table class="table">
     <thead><tr><th>Объект</th><th>Пост</th><th>Режим</th><th>Время</th></tr></thead>
-    <tbody>{% for post in posts %}<tr><td>{{ post.object_name }}</td><td>{{ post.name }}</td><td>{{ {"day":"Дневной","night":"Ночной","su":"Суточный"}.get(post.mode, post.mode) }}</td><td>{{ post.start_time }} — {{ post.end_time }}
+    <tbody>{% for post in posts %}<tr><td>{{ post.object_name }}<br><small>{{ post.timezone_label }}</small></td><td>{{ post.name }}</td><td>{{ {"day":"Дневной","night":"Ночной","su":"Суточный"}.get(post.mode, post.mode) }}</td><td>{{ post.start_time }} — {{ post.end_time }}
       {% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
       <details><summary>Изменить</summary>
         <form action="/posts/{{ post.id }}/edit" method="post">

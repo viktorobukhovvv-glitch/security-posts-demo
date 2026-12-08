@@ -4,7 +4,7 @@
 <h1>Кабинет охранника</h1>
 {% if status and latest_event %}
   <div class="success action-confirmation" role="status">
-    <strong>Действие подтверждено: {{ latest_event.label }} · {{ latest_event.display_time }}</strong>
+    <strong>Действие подтверждено: {{ latest_event.label }} · {{ latest_event.display_time }} ({{ latest_event.timezone_label }})</strong>
     <p>{{ latest_event.details }}</p>
   </div>
 {% elif status %}
@@ -16,7 +16,7 @@
   <p>{{ employee.rank }} · {{ employee.phone }}</p>
   {% if shift %}
     <p>Смена: {{ shift.object_name }} · {{ shift.post_name }}</p>
-    <p>Время: {{ shift.started_at|ru_datetime }} — {{ shift.ended_at|ru_datetime }}</p>
+    <p>Время объекта: {{ shift.started_at|ru_datetime(shift.timezone) }} — {{ shift.ended_at|ru_datetime(shift.timezone) }} · {{ shift.timezone_label }}</p>
   {% else %}
     <p>Назначенных смен нет.</p>
   {% endif %}

@@ -12,7 +12,7 @@
         <li class="notification">
           <strong>{{ item.title }}</strong>
           <p>{{ item.message }}</p>
-          <small>{{ item.created_at|ru_datetime }}</small>
+          <small>{{ item.created_at|ru_datetime(item.timezone) }}{% if item.timezone %} · {{ item.timezone }}{% endif %}</small>
           {% if not item.is_read %}
             <form action="/notifications/{{ item.id }}/read" method="post">
               <button type="submit">Отметить прочитанным</button>

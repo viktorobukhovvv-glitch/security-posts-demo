@@ -1,19 +1,20 @@
 {% extends "base.html" %}
 {% block title %}График{% endblock %}
 {% block content %}
-<h1>График недели</h1>
+<h1>{% if view_mode == 'month' %}График на месяц{% else %}График недели{% endif %}</h1>
 {% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
 <div class="action-row">
-  <form action="/schedule/copy-previous-week" method="post">
+  <form action="/schedule/copy-previous-week{% if view_mode == 'week' %}?week={{ week_offset }}{% endif %}" method="post">
     <button type="submit">Скопировать прошлую неделю</button>
   </form>
 </div>
 <div class="panel">
   <h2>Назначить смену</h2>
+  <p>Дата и время вводятся по часовому поясу выбранного объекта.</p>
   <form action="/schedule/add" method="post">
     <label>Пост
       <select name="post_id" required>
-        {% for post in posts %}<option value="{{ post.id }}">{{ post.object_name }} · {{ post.name }}</option>{% endfor %}
+        {% for post in posts %}<option value="{{ post.id }}">{{ post.object_name }} · {{ post.name }} · {{ post.timezone_label }}</option>{% endfor %}
       </select>
     </label>
     <label>Охранник
@@ -56,9 +57,19 @@
 </div>
 {% endif %}
 <div class="week-navigation">
-  <a class="button-link" href="/schedule?week={{ week_offset - 1 }}">← Предыдущая неделя</a>
-  <strong>{{ week_days[0].strftime("%d.%m.%Y") }} — {{ week_days[6].strftime("%d.%m.%Y") }}</strong>
-  <a class="button-link" href="/schedule?week={{ week_offset + 1 }}">Следующая неделя →</a>
+  <div class="schedule-view-switch">
+    <a class="button-link{% if view_mode == 'week' %} active-view{% endif %}" href="/schedule?view=week&amp;week={{ week_offset }}">Неделя</a>
+    <a class="button-link{% if view_mode == 'month' %} active-view{% endif %}" href="/schedule?view=month&amp;month={{ month_offset }}">Месяц</a>
+  </div>
+  {% if view_mode == 'month' %}
+    <a class="button-link" href="/schedule?view=month&amp;month={{ month_offset - 1 }}">← Предыдущий месяц</a>
+    <strong>{{ period_start.strftime("%d.%m.%Y") }} — {{ period_end.strftime("%d.%m.%Y") }}</strong>
+    <a class="button-link" href="/schedule?view=month&amp;month={{ month_offset + 1 }}">Следующий месяц →</a>
+  {% else %}
+    <a class="button-link" href="/schedule?view=week&amp;week={{ week_offset - 1 }}">← Предыдущая неделя</a>
+    <strong>{{ week_days[0].strftime("%d.%m.%Y") }} — {{ week_days[6].strftime("%d.%m.%Y") }}</strong>
+    <a class="button-link" href="/schedule?view=week&amp;week={{ week_offset + 1 }}">Следующая неделя →</a>
+  {% endif %}
 </div>
 <div class="schedule-wrap">
 <table class="table schedule-grid">
@@ -67,17 +78,24 @@
       <th>Пост</th>
       {% for day in week_days %}
         {% set weekdays = ["Понедельник","Вторник","Среда","Четверг","Пятница","Суббота","Воскресенье"] %}
-        <th><span>{{ weekdays[loop.index0] }}</span><br>{{ day.strftime("%d.%m.%Y") }}</th>
+        <th>
+          <span>{{ weekdays[loop.index0] }}</span><br>{{ day.strftime("%d.%m.%Y") }}
+          {% set marker = calendar_days.get(day.isoformat()) %}
+          {% if marker %}<small class="calendar-marker {{ marker.kind }}">{{ marker.label }}</small>{% endif %}
+        </th>
       {% endfor %}
     </tr>
   </thead>
   <tbody>
     {% for row in rows %}
       <tr>
-        <td><strong>{{ row.post }}</strong><br><small>{{ row.object }}</small></td>
+        <td><strong>{{ row.post }}</strong><br><small>{{ row.object }} · {{ row.timezone }}</small></td>
         {% for cell in row.cells %}
           {% if cell.hole %}
-            <td class="conflict-cell conflict-hole">Дыра</td>
+            <td class="conflict-cell conflict-hole">
+              Дыра
+              {% if cell.object_hours %}<small class="object-hours">Объект: {{ cell.object_hours }}</small>{% endif %}
+            </td>
           {% elif cell.shifts %}
             {% if cell.shifts[0].has_conflict %}
               <td class="conflict-cell conflict-shift">
@@ -108,9 +126,14 @@
                 {% endif %}
                 {% if not loop.last %}<br>{% endif %}
               {% endfor %}
+              {% if cell.object_hours %}<small class="object-hours">Объект: {{ cell.object_hours }}</small>{% endif %}
+              {% if cell.object_break %}<small class="calendar-marker object-break">{{ cell.object_break }}</small>{% endif %}
             </td>
           {% else %}
-            <td class="weekend-cell">—</td>
+            <td class="weekend-cell">
+              {% if cell.object_hours %}<small class="object-hours">Объект: {{ cell.object_hours }}</small>{% endif %}
+              {% if cell.object_break %}<small class="calendar-marker object-break">{{ cell.object_break }}</small>{% elif not cell.object_hours %}—{% endif %}
+            </td>
           {% endif %}
         {% endfor %}
       </tr>

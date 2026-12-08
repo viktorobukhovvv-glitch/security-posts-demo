@@ -1,29 +1,30 @@
 {% extends "base.html" %}
-{% block title %}Актуальные заступления{% endblock %}
+{% block title %}Журнал смен{% endblock %}
 {% block content %}
-<h1 data-check-ins-page>Актуальные заступления</h1>
+<h1 data-shift-log-page>Журнал смен</h1>
 <div class="panel">
-  {% if check_ins %}
+  {% if shift_events %}
     <div class="check-in-grid">
-      {% for check_in in check_ins %}
+      {% for event in shift_events %}
         <article class="panel check-in-card">
-          <h2>{{ check_in.employee_name }}</h2>
-          <p><strong>Объект:</strong> {{ check_in.object_name }}</p>
-          <p><strong>Пост:</strong> {{ check_in.post_name }}</p>
-          <p><strong>Адрес:</strong> {{ check_in.address or "Не указан" }}</p>
-          <p><strong>Смена:</strong> {{ check_in.started_at|ru_datetime }} — {{ check_in.ended_at|ru_datetime }}</p>
-          <p><strong>Заступил:</strong> {{ check_in.occurred_at|ru_datetime }}</p>
-          <p>{{ check_in.details }}</p>
-          {% if check_in.has_photo %}
-            <img class="check-in-photo" src="/check-ins/photo/{{ check_in.event_id }}" alt="Фото заступления охранника {{ check_in.employee_name }}" />
-          {% else %}
+          <h2>{{ event.label }} · {{ event.display_time }} ({{ event.timezone_label }})</h2>
+          <p><strong>Сотрудник:</strong> {{ event.employee_name }}</p>
+          <p><strong>Объект:</strong> {{ event.object_name }}</p>
+          <p><strong>Пост:</strong> {{ event.post_name }}</p>
+          <p><strong>Смена:</strong> {{ event.shift_start }} — {{ event.shift_end }} ({{ event.timezone_label }})</p>
+          {% if event.details %}
+            <p>{{ event.details }}</p>
+          {% endif %}
+          {% if event.event_type == "check_in" and event.has_photo %}
+            <img class="check-in-photo" src="/check-ins/photo/{{ event.event_id }}" alt="Фото заступления охранника {{ event.employee_name }}" />
+          {% elif event.event_type == "check_in" %}
             <p class="alert">Фото не приложено.</p>
           {% endif %}
         </article>
       {% endfor %}
     </div>
   {% else %}
-    <p>Актуальных заступлений пока нет.</p>
+    <p>Событий смен пока нет.</p>
   {% endif %}
 </div>
 {% endblock %}

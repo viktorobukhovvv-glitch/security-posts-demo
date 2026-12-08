@@ -1,6 +1,35 @@
 {% extends "base.html" %}
 {% block title %}Объекты{% endblock %}
 {% block content %}
+{% macro calendar_fields(object) %}
+  <input type="hidden" name="calendar_editor" value="1" />
+  <fieldset class="weekly-hours">
+    <legend>Часы работы по дням недели</legend>
+    {% set weekdays = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"] %}
+    {% for weekday in weekdays %}
+      {% set day_number = loop.index0 %}
+      {% set day_key = day_number|string %}
+      {% set hours = object.weekly_hours_by_day.get(day_key, {}) if object else {} %}
+      <div class="weekday-hours">
+        <label class="weekday-enabled">
+          <input type="checkbox" name="working_days" value="{{ day_number }}"
+            {% if (object and day_number in object.working_days_list) or (not object and day_number < 5) %}checked{% endif %} />
+          {{ weekday }}
+        </label>
+        <label>С
+          <input type="text" name="hours_{{ day_number }}_start" value="{{ hours.get('start', '09:00') if object else '09:00' }}" placeholder="ЧЧ:ММ" maxlength="5" inputmode="numeric" />
+        </label>
+        <label>До
+          <input type="text" name="hours_{{ day_number }}_end" value="{{ hours.get('end', '18:00') if object else '18:00' }}" placeholder="ЧЧ:ММ" maxlength="5" inputmode="numeric" />
+        </label>
+      </div>
+    {% endfor %}
+  </fieldset>
+  <label>Перерывы объекта — одна строка на период
+    <textarea name="break_periods" placeholder="дд.мм.гггг; дд.мм.гггг; Название периода">{{ object.break_periods_text if object else "" }}</textarea>
+  </label>
+  <small>Например: 01.06.2026; 31.08.2026; Летние каникулы. Границы перерыва включаются.</small>
+{% endmacro %}
 <h1>Объекты охраны</h1>
 {% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
 <div class="panel">
@@ -9,12 +38,16 @@
     <label>Контракт<select name="contract_id">{% for contract in contracts %}<option value="{{ contract.id }}">{{ contract.client_name }} · {{ contract.number }}</option>{% endfor %}</select></label>
     <label>Название<input name="name" required /></label>
     <label>Адрес<input name="address" required /></label>
+    <label>Часовой пояс объекта
+      <input name="timezone" value="Europe/Moscow" required />
+    </label>
+    <small>Например: Europe/Moscow, Asia/Kamchatka или UTC+12.</small>
     <label>Широта<input name="latitude" /></label>
     <label>Долгота<input name="longitude" /></label>
     <label>Радиус геолокации, м<input type="number" name="radius_m" value="100" /></label>
     <label>Инструкция<textarea name="instruction"></textarea></label>
     <label>Обязательные документы<input name="required_documents" /></label>
-    <label>Рабочие дни (0=понедельник)<input name="working_days" value="0,1,2,3,4" /></label>
+    {{ calendar_fields(none) }}
     <button type="submit">Создать объект</button>
   </form>
 </div>
@@ -22,20 +55,24 @@
 <div class="panel">
   {% if objects %}
   <table class="table">
-    <thead><tr><th>Объект</th><th>Адрес</th><th>Контракт</th><th>Радиус</th></tr></thead>
-    <tbody>{% for object in objects %}<tr><td>{{ object.name }}</td><td>{{ object.address }}</td><td>{{ object.contract_name or "—" }}</td><td>{{ object.radius_m }} м
+    <thead><tr><th>Объект</th><th>Адрес и часовой пояс</th><th>Контракт</th><th>Радиус</th></tr></thead>
+    <tbody>{% for object in objects %}<tr><td>{{ object.name }}</td><td>{{ object.address }}<br><small>{{ object.timezone_label }}</small></td><td>{{ object.contract_name or "—" }}</td><td>{{ object.radius_m }} м
       {% if user.roles and ('chief' in user.roles or 'admin' in user.roles) %}
       <details><summary>Изменить</summary>
         <form action="/objects/{{ object.id }}/edit" method="post">
           <select name="contract_id">{% for contract in contracts %}<option value="{{ contract.id }}" {% if contract.id == object.contract_id %}selected{% endif %}>{{ contract.number }}</option>{% endfor %}</select>
           <input name="name" value="{{ object.name }}" required />
           <input name="address" value="{{ object.address }}" required />
+          <label>Часовой пояс объекта
+            <input name="timezone" value="{{ object.timezone }}" required />
+          </label>
+          <small>Например: Europe/Moscow, Asia/Kamchatka или UTC+12.</small>
           <input name="latitude" value="{{ object.latitude or '' }}" />
           <input name="longitude" value="{{ object.longitude or '' }}" />
           <input type="number" name="radius_m" value="{{ object.radius_m }}" />
           <textarea name="instruction">{{ object.instruction or '' }}</textarea>
           <input name="required_documents" value="{{ object.required_documents or '' }}" />
-          <input name="working_days" value="{{ object.working_days or '0,1,2,3,4' }}" />
+          {{ calendar_fields(object) }}
           <button type="submit">Сохранить</button>
         </form>
       </details>

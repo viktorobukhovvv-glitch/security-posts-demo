@@ -25,7 +25,7 @@
   <h2>Текущая смена</h2>
   {% if shift %}
     <p>{{ shift.object_name }} · {{ shift.post_name }}</p>
-    <p>{{ shift.started_at|ru_datetime }} — {{ shift.ended_at|ru_datetime }}</p>
+    <p>{{ shift.started_at|ru_datetime(shift.timezone) }} — {{ shift.ended_at|ru_datetime(shift.timezone) }} · {{ shift.timezone_label }}</p>
   {% else %}
     <p>Смен на сегодня не назначено.</p>
   {% endif %}

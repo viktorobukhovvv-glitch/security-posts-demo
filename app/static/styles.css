@@ -67,6 +67,9 @@ button:hover { background: #1965ad; }
 .schedule-grid .personal-shift { outline-width: 1px; }
 .schedule-grid .delete-form button { padding: 5px 6px; font-size: 0.72rem; }
 .week-navigation { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0; }
+.schedule-view-switch { display: flex; gap: 6px; }
+.schedule-view-switch .button-link { background: #e8eef5; color: #17324d; }
+.schedule-view-switch .active-view { background: #1f7fd0; color: #fff; }
 .button-link { display: inline-block; background: #1f7fd0; color: #fff; text-decoration: none; padding: 10px 14px; border-radius: 10px; }
 .notification-group { margin: 8px 0; padding: 10px 12px; }
 .conflict-group summary, .shift-actions summary { cursor: pointer; font-weight: 700; }
@@ -89,6 +92,17 @@ textarea { min-height: 80px; padding: 10px 12px; border: 1px solid #ced7e0; bord
 #camera-start-button { background: #27834b; }
 .check-in-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
 .check-in-card { margin: 0; }
+.weekly-hours { gap: 8px; }
+.weekday-hours { display: grid; grid-template-columns: minmax(130px, 1fr) repeat(2, minmax(90px, 0.6fr)); gap: 8px; align-items: end; }
+.weekday-hours .weekday-enabled { flex-direction: row; align-items: center; }
+.weekday-enabled input { width: auto; }
+.calendar-marker { display: block; margin-top: 4px; padding: 3px 5px; border-radius: 6px; font-size: 0.72rem; font-weight: 600; line-height: 1.25; }
+.calendar-marker.holiday { color: #8f1d1d; background: #ffe4e4; }
+.calendar-marker.transfer { color: #704b00; background: #ffefc2; }
+.calendar-marker.shortened { color: #704b00; background: #fff4d6; }
+.calendar-marker.workday { color: #185b37; background: #e0f3e7; }
+.calendar-marker.weekend { color: #506174; background: #e7edf3; }
+.calendar-marker.object-break { color: #62428b; background: #eee5fa; }
 .check-in-photo { width: 100%; max-height: 420px; object-fit: contain; border-radius: 10px; background: #111; }
 .card-link { display: block; color: inherit; text-decoration: none; }
 .card-link:hover { outline: 2px solid #78a7cf; }
@@ -150,6 +164,8 @@ select { padding: 10px 12px; border: 1px solid #ced7e0; border-radius: 10px; bac
 .severity-neutral .severity-badge { background: #e4edf6; color: #40566d; }
 .conflict-hint { color: #5d6d7d; font-size: 0.9rem; margin-bottom: 0; }
 @media (max-width: 640px) {
+  .topbar { flex-direction: column; gap: 10px;     .weekday-hours { grid-template-columns: 1fr 1fr; }
+    .weekday-hours .weekday-enabled { grid-column: 1 / -1; }
   .topbar { flex-direction: column; gap: 10px; }
   nav { flex-wrap: wrap; }
   .container { padding: 16px 12px 40px; }

@@ -19,8 +19,8 @@
         {% endif %}
         <a href="/objects">Объекты</a>
         <a href="/posts">Посты</a>
-        {% if user and ('admin' in user.roles or 'chief' in user.roles) %}
-          <a href="/check-ins">Заступления</a>
+        {% if user and ('admin' in user.roles or 'chief' in user.roles or 'director' in user.roles or 'accountant' in user.roles) %}
+          <a href="/check-ins">Журнал смен</a>
         {% endif %}
         {% if user and 'admin' in user.roles %}
           <a href="/users">Пользователи</a>
