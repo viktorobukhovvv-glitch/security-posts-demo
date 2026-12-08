@@ -1050,6 +1050,7 @@ def test_schedule_month_view_opens_month_grid() -> None:
     assert 'class="month-calendar"' in page.text
     assert 'class="month-day-summary"' in page.text
     assert 'class="schedule-grid"' not in page.text
+    assert 'href="/static/styles.css?v=' in page.text
 
 
 def test_holes_are_calculated_for_open_week() -> None:

@@ -196,6 +196,13 @@ templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 templates.env.filters["ru_datetime"] = format_datetime
 
 
+def static_asset_version() -> int:
+    return (BASE_DIR / "static" / "styles.css").stat().st_mtime_ns
+
+
+templates.env.globals["static_asset_version"] = static_asset_version
+
+
 def format_date_ru(value: str) -> str:
     if not value:
         return ""

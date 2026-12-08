@@ -151,7 +151,7 @@ select { padding: 10px 12px; border: 1px solid #ced7e0; border-radius: 10px; bac
 .month-day-summary { display: flex; flex-wrap: wrap; gap: 5px; padding: 6px 0 2px; font-size: 0.82rem; }
 .month-day-summary span { padding: 3px 6px; border-radius: 999px; background: #e8eef5; color: #40566d; }
 .month-day-summary .month-gap-count { background: #ffe4e4; color: #9e1c1c; }
-.month-day-items { max-height: 420px; overflow-y: auto; padding-top: 5px; }
+.month-day-items { padding-top: 5px; }
 .month-shift { min-width: 0; margin: 5px 0; padding: 7px 8px; border-radius: 6px; background: #edf5fb; color: #1d2a39; font-size: 0.9rem; line-height: 1.4; overflow-wrap: anywhere; }
 .month-shift.month-shift-conflict { background: #fff1ba; color: #765800; }
 .month-shift-post, .month-shift-employee, .month-shift-time { display: block; }
